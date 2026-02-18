@@ -1,0 +1,793 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistem Kelulusan SMAN 4 Ambon</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+        body { font-family: 'Inter', sans-serif; }
+        .animate-fade-in { animation: fadeIn 0.5s ease-in-out; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="bg-gray-100 text-gray-800">
+
+    <div id="app">
+        <!-- App content will be injected here by JavaScript -->
+    </div>
+
+    <script>
+        // --- 1. DATA AWAL & STATE ---
+
+        const INITIAL_SCHOOL_DATA = {
+            namaSekolah: "SMA NEGERI 4 AMBON",
+            npsn: "60101234",
+            alamat: "Jl. Kebun Cengkeh, Batu Merah, Kec. Sirimau, Kota Ambon, Maluku",
+            logo: "https://via.placeholder.com/150?text=LOGO+SMAN4", // Placeholder default jika tidak ada gambar
+            kepalaSekolah: "Drs. La Ode Muhammad",
+            nip: "19680101 199003 1 005",
+            kabupaten: "Ambon",
+            tglSurat: "2026-05-05",
+            nomorSurat: "421/SKL/004/2026",
+            jadwalPengumuman: "2026-05-05T10:00",
+            ttd: null,
+            stempel: null,
+            isSettingsSaved: false
+        };
+
+        const INITIAL_CLASSES = ["XII IPA 1", "XII IPA 2", "XII IPA 3", "XII IPS 1", "XII IPS 2"];
+
+        const INITIAL_STUDENTS = [
+            { id: 1, nisn: "0051234567", noUjian: "26-001-001", nama: "Budi Santoso", kelas: "XII IPA 1", status: "LULUS", nilaiRata: 85.5 },
+            { id: 2, nisn: "0057654321", noUjian: "26-001-002", nama: "Siti Aminah", kelas: "XII IPA 1", status: "LULUS", nilaiRata: 88.0 },
+            { id: 3, nisn: "0059998887", noUjian: "26-002-001", nama: "Joko Anwar", kelas: "XII IPS 1", status: "DITUNDA", nilaiRata: 50.0 },
+        ];
+
+        // Load data from LocalStorage or use Initial Data
+        let state = {
+            view: 'public', // public, login, admin
+            adminPage: 'dashboard',
+            isSidebarOpen: false,
+            schoolData: JSON.parse(localStorage.getItem('schoolData_sman4')) || INITIAL_SCHOOL_DATA,
+            students: JSON.parse(localStorage.getItem('students_sman4')) || INITIAL_STUDENTS,
+            classes: JSON.parse(localStorage.getItem('classes_sman4')) || INITIAL_CLASSES,
+            searchQuery: "",
+            searchResult: null,
+            loginError: ""
+        };
+
+        // --- 2. FUNGSI LOGIKA (ACTIONS) ---
+
+        function saveState() {
+            localStorage.setItem('schoolData_sman4', JSON.stringify(state.schoolData));
+            localStorage.setItem('students_sman4', JSON.stringify(state.students));
+            localStorage.setItem('classes_sman4', JSON.stringify(state.classes));
+            render();
+        }
+
+        function setView(view) {
+            state.view = view;
+            state.loginError = "";
+            state.searchResult = null;
+            state.searchQuery = "";
+            render();
+        }
+
+        function setAdminPage(page) {
+            state.adminPage = page;
+            state.isSidebarOpen = false;
+            render();
+        }
+
+        function handleLogin(email, password) {
+            if (email === "admin@sman4ambon.sch.id" || (email === "admin" && password === "admin")) {
+                setView('admin');
+            } else {
+                state.loginError = "Username atau Password salah!";
+                render();
+            }
+        }
+
+        function handlePublicSearch(e) {
+            e.preventDefault();
+            const query = state.searchQuery;
+            const result = state.students.find(s => s.nisn === query || s.noUjian === query);
+            state.searchResult = result ? result : "NOT_FOUND";
+            render();
+        }
+
+        function handleImageUpload(field, file) {
+            if (file) {
+                if (file.size > 2 * 1024 * 1024) {
+                    alert("Ukuran file terlalu besar! Maksimal 2MB.");
+                    return;
+                }
+                const reader = new FileReader();
+                reader.onloadend = () => {
+                    state.schoolData[field] = reader.result;
+                    // Reset status simpan jika mengubah data penting SKL
+                    if(field === 'ttd' || field === 'stempel') state.schoolData.isSettingsSaved = false;
+                    saveState();
+                };
+                reader.readAsDataURL(file);
+            }
+        }
+
+        // Fungsi Generate Word Doc
+        function generateWordDoc() {
+            const student = state.searchResult;
+            const school = state.schoolData;
+            
+            if (!student || student === "NOT_FOUND") return;
+
+            const formattedDate = new Date(school.tglSurat).toLocaleDateString('id-ID', {
+                day: 'numeric', month: 'long', year: 'numeric'
+            });
+
+            const isLulus = student.status === 'LULUS';
+            const boxColor = isLulus ? '#90EE90' : '#FFB6C1'; 
+
+            const content = `
+            <html xmlns:o='urn:schemas-microsoft-com:office:office' xmlns:w='urn:schemas-microsoft-com:office:word' xmlns='http://www.w3.org/TR/REC-html40'>
+            <head>
+                <meta charset="utf-8">
+                <title>SKL ${student.nama}</title>
+                <style>
+                    @page { size: A4; margin: 1cm 2.54cm 1cm 2.54cm; mso-page-orientation: portrait; }
+                    body { font-family: 'Times New Roman', serif; font-size: 12pt; line-height: 1.15; color: black; }
+                    .kop-table { width: 100%; border-bottom: 3px double black; padding-bottom: 10px; margin-bottom: 0; line-height: 1; }
+                    .kop-logo { width: 90px; height: auto; }
+                    .kop-text { text-align: center; font-family: 'Times New Roman', serif; }
+                    .kop-main { font-size: 16pt; font-weight: bold; line-height: 1; margin: 0; padding: 0; text-transform: uppercase; }
+                    .kop-address { font-size: 11pt; font-style: italic; margin-top: 5px; font-weight: normal; line-height: 1.2; }
+                    .title { text-align: center; font-weight: bold; text-decoration: underline; font-size: 14pt; margin-bottom: 5px; }
+                    .nomor { text-align: center; margin-bottom: 20px; font-size: 11pt; }
+                    .content-table { width: 100%; margin-left: 20px; margin-bottom: 15px; line-height: 1; }
+                    .content-table td { padding: 3px; vertical-align: top; }
+                    .lulus-box { border: 2px solid black; padding: 15px; text-align: center; font-weight: bold; font-size: 16pt; width: 60%; margin: 25px auto; text-transform: uppercase; background-color: ${boxColor}; }
+                    .ttd-table { width: 100%; margin-top: 30px; line-height: 1; }
+                    .ttd-col-empty { width: 40%; }
+                    .ttd-col-sign { width: 60%; text-align: center; vertical-align: top; line-height: 1; }
+                    .img-container { position: relative; height: 100px; width: 200px; margin: 0 auto; }
+                </style>
+            </head>
+            <body>
+                <table class="kop-table">
+                    <tr>
+                        <td style="width: 15%; vertical-align: middle; text-align: center;">
+                            <img src="${school.logo}" class="kop-logo" alt="Logo" />
+                        </td>
+                        <td style="width: 85%; vertical-align: middle;" class="kop-text">
+                            <div class="kop-main">PEMERINTAH PROVINSI MALUKU</div>
+                            <div class="kop-main">DINAS PENDIDIKAN DAN KEBUDAYAAN</div>
+                            <div class="kop-main">${school.namaSekolah.toUpperCase()}</div>
+                            <div class="kop-address">${school.alamat}</div>
+                        </td>
+                    </tr>
+                </table>
+                <br />
+                <div class="title">SURAT KETERANGAN KELULUSAN</div>
+                <div class="nomor">Nomor: ${school.nomorSurat}</div>
+                <p style="text-align: justify; margin-bottom: 10px;">Yang bertanda tangan di bawah ini, Kepala ${school.namaSekolah}, menerangkan bahwa:</p>
+                <table class="content-table">
+                    <tr><td style="width: 30%;">Nama Peserta Didik</td><td style="width: 2%;">:</td><td style="font-weight: bold;">${student.nama.toUpperCase()}</td></tr>
+                    <tr><td>Nomor Induk Siswa Nasional</td><td>:</td><td>${student.nisn}</td></tr>
+                    <tr><td>Nomor Peserta Ujian</td><td>:</td><td>${student.noUjian}</td></tr>
+                    <tr><td>Kompetensi/Kelas</td><td>:</td><td>${student.kelas}</td></tr>
+                </table>
+                <p style="text-align: justify; margin-top: 10px;">Berdasarkan hasil Ujian Sekolah Tahun Pelajaran 2025/2026, peserta didik tersebut dinyatakan:</p>
+                <div class="lulus-box">${student.status}</div>
+                <p style="text-align: justify;">Surat keterangan ini bersifat sementara sampai dengan diterbitkannya Ijazah asli. Demikian surat keterangan ini dibuat untuk dapat dipergunakan sebagaimana mestinya.</p>
+                <br />
+                <table class="ttd-table">
+                    <tr>
+                        <td class="ttd-col-empty"></td>
+                        <td class="ttd-col-sign">
+                            <div>${school.kabupaten}, ${formattedDate}</div>
+                            <div>Kepala Sekolah,</div>
+                            <div class="img-container">
+                                <div style="position: absolute; top: 0px; left: 0px; z-index: 1;">
+                                    ${school.stempel ? `<img src="${school.stempel}" style="width: 100px; opacity: 0.8;" />` : ''}
+                                </div>
+                                <div style="position: absolute; top: 0px; left: 30px; z-index: 2;">
+                                    ${school.ttd ? `<img src="${school.ttd}" style="width: 140px;" />` : ''}
+                                </div>
+                            </div>
+                            <div style="font-weight: bold; text-decoration: underline;">${school.kepalaSekolah}</div>
+                            <div>NIP. ${school.nip}</div>
+                        </td>
+                    </tr>
+                </table>
+            </body>
+            </html>`;
+
+            const blob = new Blob(['\ufeff', content], { type: 'application/msword' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `SKL_${student.nama.replace(/\s+/g, '_')}.doc`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        // --- 3. RENDERING ---
+
+        function render() {
+            const app = document.getElementById('app');
+            app.innerHTML = '';
+
+            if (state.view === 'public') {
+                app.appendChild(renderPublicView());
+            } else if (state.view === 'login') {
+                app.appendChild(renderLoginView());
+            } else if (state.view === 'admin') {
+                app.appendChild(renderAdminLayout());
+            }
+            
+            // Re-initialize Icons
+            lucide.createIcons();
+        }
+
+        // --- PUBLIC VIEW ---
+        function renderPublicView() {
+            const container = document.createElement('div');
+            container.className = "min-h-screen bg-gradient-to-br from-teal-50 to-blue-50 flex flex-col";
+            
+            const isDataComplete = state.schoolData.isSettingsSaved && state.schoolData.ttd && state.schoolData.stempel;
+
+            container.innerHTML = `
+                <header class="bg-white shadow-sm py-4 px-6 flex justify-between items-center sticky top-0 z-50">
+                    <div class="flex items-center gap-3">
+                        <img src="${state.schoolData.logo}" class="h-10 w-10 object-contain" onerror="this.src='https://via.placeholder.com/40'">
+                        <div>
+                            <h1 class="font-bold text-gray-800 text-sm md:text-base leading-tight">SMA NEGERI 4 AMBON</h1>
+                            <p class="text-xs text-gray-500">Sistem Informasi Kelulusan</p>
+                        </div>
+                    </div>
+                    <button onclick="setView('login')" class="text-sm bg-teal-100 text-teal-700 px-4 py-2 rounded-full font-medium hover:bg-teal-200 transition">Login Admin</button>
+                </header>
+
+                <main class="flex-grow flex flex-col items-center justify-center p-6 text-center">
+                    <div class="max-w-2xl w-full bg-white rounded-2xl shadow-xl overflow-hidden min-h-[400px] flex flex-col">
+                        <div class="bg-teal-600 p-8 text-white relative overflow-hidden">
+                             <div class="absolute top-0 right-0 -mr-8 -mt-8 w-32 h-32 bg-white opacity-10 rounded-full"></div>
+                             <div class="absolute bottom-0 left-0 -ml-8 -mb-8 w-24 h-24 bg-white opacity-10 rounded-full"></div>
+                            <h2 class="text-3xl font-bold mb-2 relative z-10">Pengumuman Kelulusan</h2>
+                            <p class="opacity-90 relative z-10">Tahun Pelajaran 2025/2026</p>
+                        </div>
+                        
+                        <div class="p-8 flex-grow flex flex-col justify-center animate-fade-in">
+                            <p class="text-gray-600 mb-6">Masukkan NISN atau Nomor Ujian Anda untuk melihat hasil.</p>
+                            <form onsubmit="handlePublicSearch(event)" class="flex gap-2 mb-6">
+                                <input type="text" value="${state.searchQuery}" oninput="state.searchQuery = this.value" placeholder="Contoh: 0051234567 atau 26-001-001" class="flex-grow border border-gray-300 rounded-lg px-4 py-3 focus:ring-2 focus:ring-teal-500 outline-none text-lg" required />
+                                <button type="submit" class="bg-teal-600 text-white px-6 py-3 rounded-lg font-bold hover:bg-teal-700 transition flex items-center gap-2">
+                                    <i data-lucide="search"></i> <span class="hidden md:inline">Cari</span>
+                                </button>
+                            </form>
+
+                            ${renderSearchResult(isDataComplete)}
+                        </div>
+                    </div>
+                    <footer class="mt-8 text-gray-500 text-sm">&copy; ${new Date().getFullYear()} ${state.schoolData.namaSekolah}. All rights reserved.</footer>
+                </main>
+            `;
+            return container;
+        }
+
+        function renderSearchResult(isDataComplete) {
+            if (!state.searchResult) return '';
+            if (state.searchResult === "NOT_FOUND") {
+                return `<div class="bg-red-50 text-red-600 p-4 rounded-lg border border-red-200"><p class="font-semibold">Data tidak ditemukan.</p><p class="text-sm">Silakan periksa kembali NISN atau Nomor Ujian Anda.</p></div>`;
+            }
+
+            const s = state.searchResult;
+            const statusColor = s.status === 'LULUS' ? 'bg-green-500' : 'bg-red-500';
+            
+            let downloadButton = '';
+            if (s.status === 'LULUS') {
+                if (isDataComplete) {
+                    downloadButton = `
+                        <button onclick="generateWordDoc()" class="w-full py-3 rounded-lg font-bold flex items-center justify-center gap-2 shadow-lg transition bg-blue-600 text-white hover:bg-blue-700 mt-6">
+                            <i data-lucide="file-down"></i> Download Surat Keterangan Lulus (SKL)
+                        </button>
+                        <p class="text-center text-xs text-gray-500 mt-2">*File akan terunduh dalam format .doc (Microsoft Word)</p>
+                    `;
+                } else {
+                    downloadButton = `
+                        <div class="mt-6 mb-3 bg-orange-50 border border-orange-200 text-orange-700 p-3 rounded-lg text-sm flex items-start gap-2 text-left">
+                            <i data-lucide="alert-circle" class="w-4 h-4 mt-1"></i>
+                            <p>Fitur download terkunci. Data sekolah (TTD/Stempel/Simpan Pengaturan) belum lengkap. Hubungi Admin.</p>
+                        </div>
+                        <button disabled class="w-full py-3 rounded-lg font-bold flex items-center justify-center gap-2 shadow-lg transition bg-gray-300 text-gray-500 cursor-not-allowed">
+                             <i data-lucide="file-down"></i> Download Surat Keterangan Lulus (SKL)
+                        </button>
+                    `;
+                }
+            }
+
+            return `
+                <div class="animate-fade-in text-left border rounded-xl overflow-hidden mt-4 shadow-sm">
+                    <div class="p-4 text-white text-center font-bold text-xl ${statusColor}">ANDA DINYATAKAN ${s.status}</div>
+                    <div class="p-6 bg-gray-50">
+                        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm md:text-base">
+                            <div><p class="text-gray-500 text-xs uppercase tracking-wider">Nama Lengkap</p><p class="font-bold text-gray-800">${s.nama}</p></div>
+                            <div><p class="text-gray-500 text-xs uppercase tracking-wider">Kelas</p><p class="font-bold text-gray-800">${s.kelas}</p></div>
+                            <div><p class="text-gray-500 text-xs uppercase tracking-wider">NISN</p><p class="font-bold text-gray-800">${s.nisn}</p></div>
+                            <div><p class="text-gray-500 text-xs uppercase tracking-wider">Nomor Ujian</p><p class="font-bold text-gray-800">${s.noUjian}</p></div>
+                        </div>
+                        ${downloadButton}
+                    </div>
+                </div>
+            `;
+        }
+
+        // --- LOGIN VIEW ---
+        function renderLoginView() {
+            const container = document.createElement('div');
+            container.className = "min-h-screen bg-gray-100 flex items-center justify-center p-4";
+            container.innerHTML = `
+                <div class="bg-white p-8 rounded-xl shadow-lg w-full max-w-md">
+                    <div class="text-center mb-6">
+                        <img src="${state.schoolData.logo}" class="h-20 mx-auto mb-4 object-contain" onerror="this.style.display='none'">
+                        <h2 class="text-2xl font-bold text-gray-800">Login Admin</h2>
+                        <p class="text-gray-500 text-sm">Sistem Informasi Kelulusan</p>
+                    </div>
+                    <form onsubmit="event.preventDefault(); handleLogin(this.email.value, this.password.value)" class="space-y-4">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Username / Email</label>
+                            <input name="email" type="text" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-teal-500 focus:border-teal-500" placeholder="admin" required />
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700">Password</label>
+                            <input name="password" type="password" class="mt-1 block w-full border border-gray-300 rounded-md shadow-sm p-2 focus:ring-teal-500 focus:border-teal-500" placeholder="admin" required />
+                        </div>
+                        ${state.loginError ? `<p class="text-red-500 text-sm">${state.loginError}</p>` : ''}
+                        <button type="submit" class="w-full bg-teal-600 text-white py-2 rounded-md hover:bg-teal-700 transition">Masuk</button>
+                    </form>
+                    <button onclick="setView('public')" class="mt-4 text-sm text-teal-600 w-full text-center hover:underline">Kembali ke Halaman Siswa</button>
+                </div>
+            `;
+            return container;
+        }
+
+        // --- ADMIN LAYOUT ---
+        function renderAdminLayout() {
+            const container = document.createElement('div');
+            container.className = "flex h-screen bg-gray-100 overflow-hidden font-sans";
+
+            const sidebarClass = state.isSidebarOpen ? 'translate-x-0' : '-translate-x-full';
+            
+            const content = getAdminPageContent();
+
+            container.innerHTML = `
+                <!-- Mobile Overlay -->
+                ${state.isSidebarOpen ? `<div class="fixed inset-0 bg-black/50 z-20 md:hidden" onclick="state.isSidebarOpen = false; render()"></div>` : ''}
+
+                <!-- Sidebar -->
+                <aside class="fixed md:static inset-y-0 left-0 z-30 w-64 bg-slate-900 text-white transform transition-transform duration-300 ease-in-out ${sidebarClass} md:translate-x-0 flex flex-col">
+                    <div class="p-6 flex items-center justify-between">
+                        <div class="flex items-center gap-3">
+                            <div class="w-10 h-10 bg-white rounded-lg flex items-center justify-center overflow-hidden p-1">
+                                <img src="${state.schoolData.logo}" class="w-full h-full object-contain" onerror="this.style.display='none'">
+                            </div>
+                            <span class="font-bold text-lg tracking-tight">Admin Panel</span>
+                        </div>
+                        <button onclick="state.isSidebarOpen = false; render()" class="md:hidden text-gray-400 hover:text-white"><i data-lucide="x"></i></button>
+                    </div>
+                    <nav class="flex-1 px-4 space-y-2 overflow-y-auto">
+                        ${renderNavItem('dashboard', 'layout-dashboard', 'Dashboard')}
+                        ${renderNavItem('identitas', 'school', 'Identitas Sekolah')}
+                        ${renderNavItem('kelas', 'book-open', 'Data Kelas')}
+                        ${renderNavItem('siswa', 'users', 'Data Siswa')}
+                        ${renderNavItem('surat', 'file-text', 'Format SKL')}
+                        ${renderNavItem('pengaturan', 'settings', 'Pengaturan')}
+                    </nav>
+                    <div class="p-4 border-t border-slate-800">
+                        <button onclick="setView('public')" class="flex items-center gap-3 text-gray-400 hover:text-red-400 w-full px-4 py-2 rounded-lg transition">
+                            <i data-lucide="log-out"></i> <span>Keluar</span>
+                        </button>
+                    </div>
+                </aside>
+
+                <!-- Main Content -->
+                <div class="flex-1 flex flex-col h-screen overflow-hidden">
+                    <header class="bg-white shadow-sm py-4 px-6 flex justify-between items-center z-10">
+                        <button onclick="state.isSidebarOpen = true; render()" class="md:hidden text-gray-600"><i data-lucide="menu"></i></button>
+                        <h2 class="text-xl font-bold text-gray-800 capitalize ml-2 md:ml-0">${state.adminPage.replace('-', ' ')}</h2>
+                        <div class="flex items-center gap-2">
+                            <div class="w-8 h-8 rounded-full bg-teal-100 flex items-center justify-center text-teal-700 font-bold">A</div>
+                            <span class="text-sm font-medium hidden md:block">Administrator</span>
+                        </div>
+                    </header>
+                    <main class="flex-1 overflow-y-auto p-4 md:p-6" id="admin-content">
+                        <!-- Admin Page Content Injected Here -->
+                    </main>
+                </div>
+            `;
+            
+            // Inject content after creating layout
+            setTimeout(() => {
+                document.getElementById('admin-content').innerHTML = content;
+                lucide.createIcons();
+            }, 0);
+
+            return container;
+        }
+
+        function renderNavItem(page, icon, label) {
+            const active = state.adminPage === page;
+            const bgClass = active ? 'bg-teal-600 text-white shadow-lg' : 'text-gray-400 hover:bg-slate-800 hover:text-white';
+            return `<button onclick="setAdminPage('${page}')" class="w-full flex items-center gap-3 px-4 py-3 rounded-lg transition-colors ${bgClass}"><i data-lucide="${icon}"></i><span class="font-medium">${label}</span></button>`;
+        }
+
+        function getAdminPageContent() {
+            switch (state.adminPage) {
+                case 'dashboard': return renderAdminDashboard();
+                case 'identitas': return renderAdminIdentitas();
+                case 'kelas': return renderAdminKelas();
+                case 'siswa': return renderAdminSiswa();
+                case 'surat': return renderAdminSurat();
+                case 'pengaturan': return renderAdminPengaturan();
+                default: return '';
+            }
+        }
+
+        // --- ADMIN PAGES ---
+
+        function renderAdminDashboard() {
+            const totalLulus = state.students.filter(s => s.status === 'LULUS').length;
+            const totalTunda = state.students.filter(s => s.status !== 'LULUS').length;
+            return `
+                <div class="space-y-6">
+                    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+                        ${renderStatCard('Total Siswa', state.students.length, 'users', 'bg-blue-500')}
+                        ${renderStatCard('Total Kelas', state.classes.length, 'book-open', 'bg-purple-500')}
+                        ${renderStatCard('Lulus', totalLulus, 'check-circle', 'bg-green-500')}
+                        ${renderStatCard('Ditunda/Gagal', totalTunda, 'x-circle', 'bg-red-500')}
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="font-bold text-lg mb-4 text-gray-800">Ringkasan Cepat</h3>
+                        <p class="text-gray-600">Selamat datang di Panel Admin. Gunakan menu di samping untuk mengelola data siswa, identitas sekolah, dan mencetak laporan.</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderStatCard(title, value, icon, color) {
+            return `
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 flex items-center gap-4">
+                    <div class="${color} w-12 h-12 rounded-full flex items-center justify-center text-white shadow-md">
+                        <i data-lucide="${icon}"></i>
+                    </div>
+                    <div>
+                        <p class="text-gray-500 text-sm font-medium">${title}</p>
+                        <p class="text-2xl font-bold text-gray-800">${value}</p>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAdminIdentitas() {
+            const d = state.schoolData;
+            return `
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 max-w-4xl mx-auto">
+                    <h3 class="font-bold text-lg mb-6 pb-2 border-b">Identitas Sekolah</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Nama Sekolah</label>
+                            <input type="text" value="${d.namaSekolah}" readonly class="w-full border border-gray-300 rounded-lg p-2 bg-gray-100 text-gray-500 cursor-not-allowed">
+                        </div>
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">NPSN</label>
+                            <input type="text" value="${d.npsn}" oninput="state.schoolData.npsn = this.value; state.schoolData.isSettingsSaved = false;" class="w-full border border-gray-300 rounded-lg p-2 focus:ring-teal-500">
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Alamat Sekolah</label>
+                            <textarea oninput="state.schoolData.alamat = this.value; state.schoolData.isSettingsSaved = false;" class="w-full border border-gray-300 rounded-lg p-2" rows="3">${d.alamat}</textarea>
+                        </div>
+                        <div class="md:col-span-2">
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Logo Sekolah</label>
+                            <div class="flex items-center gap-4">
+                                <div class="h-20 w-20 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center overflow-hidden bg-gray-50">
+                                    <img src="${d.logo}" class="h-full w-full object-contain">
+                                </div>
+                                <input type="file" accept="image/*" onchange="handleImageUpload('logo', this.files[0])" class="text-sm text-gray-500 file:mr-4 file:py-2 file:px-4 file:rounded-full file:border-0 file:text-sm file:font-semibold file:bg-teal-50 file:text-teal-700 hover:file:bg-teal-100">
+                            </div>
+                        </div>
+                    </div>
+                    <div class="mt-8 flex justify-end">
+                        <button onclick="saveState(); alert('Data tersimpan!')" class="flex items-center gap-2 bg-teal-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-teal-700 transition shadow-sm">
+                            <i data-lucide="save"></i> Simpan Perubahan
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderAdminKelas() {
+            const listClasses = state.classes.map(c => `
+                <li class="py-3 flex justify-between items-center hover:bg-gray-50 px-2 rounded">
+                    <span class="font-medium text-gray-700">${c}</span>
+                    <button onclick="deleteClass('${c}')" class="text-red-500 hover:text-red-700 p-1"><i data-lucide="x" class="w-4 h-4"></i></button>
+                </li>
+            `).join('');
+
+            return `
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 max-w-2xl mx-auto">
+                    <h3 class="font-bold text-lg mb-6 pb-2 border-b">Manajemen Nama Kelas</h3>
+                    <form onsubmit="addClass(event)" class="flex gap-2 mb-6">
+                        <input name="newClass" type="text" placeholder="Nama Kelas Baru (Misal: XII Bahasa)" class="flex-grow border border-gray-300 rounded-lg px-4 py-2 focus:ring-teal-500" required>
+                        <button type="submit" class="bg-teal-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-teal-700">Tambah</button>
+                    </form>
+                    <ul class="divide-y divide-gray-100">${listClasses}</ul>
+                </div>
+            `;
+        }
+
+        // Logic for Class
+        window.addClass = (e) => {
+            e.preventDefault();
+            const val = e.target.newClass.value;
+            if (val && !state.classes.includes(val)) {
+                state.classes.push(val);
+                saveState();
+            }
+            e.target.reset();
+        };
+
+        window.deleteClass = (cls) => {
+            if(confirm(`Hapus kelas ${cls}?`)) {
+                state.classes = state.classes.filter(c => c !== cls);
+                saveState();
+            }
+        };
+
+        function renderAdminSiswa() {
+            // Simple Client-side Render Logic
+            const rows = state.students.map(s => `
+                <tr class="hover:bg-gray-50 transition">
+                    <td class="px-6 py-3 font-medium text-gray-900">${s.nama}</td>
+                    <td class="px-6 py-3 text-gray-500">${s.nisn}</td>
+                    <td class="px-6 py-3 text-gray-500">${s.noUjian}</td>
+                    <td class="px-6 py-3 text-gray-500">${s.kelas}</td>
+                    <td class="px-6 py-3">
+                        <span class="px-2 py-1 rounded-full text-xs font-bold ${s.status === 'LULUS' ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}">${s.status}</span>
+                    </td>
+                    <td class="px-6 py-3 text-right space-x-2">
+                         <button onclick="editStudent(${s.id})" class="text-blue-600 hover:text-blue-800 font-medium text-xs">Edit</button>
+                         <button onclick="deleteStudent(${s.id})" class="text-red-600 hover:text-red-800 font-medium text-xs">Hapus</button>
+                    </td>
+                </tr>
+            `).join('');
+
+            return `
+                <div class="space-y-6">
+                    <div class="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 bg-white p-4 rounded-xl shadow-sm">
+                        <div>
+                            <h3 class="font-bold text-gray-800">Data Siswa</h3>
+                            <p class="text-sm text-gray-500">${state.students.length} Siswa Terdaftar</p>
+                        </div>
+                        <div class="flex gap-2 w-full md:w-auto">
+                            <button onclick="downloadTemplate()" class="flex items-center gap-2 bg-blue-50 text-blue-600 px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-100 transition border border-blue-200">
+                                <i data-lucide="download" class="w-4 h-4"></i> Template Excel
+                            </button>
+                             <label class="flex items-center gap-2 bg-green-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-green-700 cursor-pointer transition">
+                                <i data-lucide="upload" class="w-4 h-4"></i> Upload Excel
+                                <input type="file" accept=".xlsx, .xls" class="hidden" onchange="handleExcelImport(this)" />
+                            </label>
+                            <button onclick="openStudentModal()" class="flex items-center gap-2 bg-teal-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-teal-700 transition">
+                                + Tambah Siswa
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="bg-white rounded-xl shadow-sm overflow-hidden border border-gray-100">
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-left text-sm">
+                                <thead class="bg-gray-50 border-b border-gray-200">
+                                    <tr>
+                                        <th class="px-6 py-4 font-semibold text-gray-700">Nama Lengkap</th>
+                                        <th class="px-6 py-4 font-semibold text-gray-700">NISN</th>
+                                        <th class="px-6 py-4 font-semibold text-gray-700">No. Ujian</th>
+                                        <th class="px-6 py-4 font-semibold text-gray-700">Kelas</th>
+                                        <th class="px-6 py-4 font-semibold text-gray-700">Status</th>
+                                        <th class="px-6 py-4 font-semibold text-gray-700 text-right">Aksi</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-gray-100">
+                                    ${rows || '<tr><td colspan="6" class="text-center py-8 text-gray-400">Belum ada data.</td></tr>'}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+                <!-- Modal Placeholder -->
+                <div id="student-modal"></div>
+            `;
+        }
+
+        // Logic for Student
+        let editingStudentId = null;
+
+        window.openStudentModal = (id = null) => {
+            editingStudentId = id;
+            const s = id ? state.students.find(x => x.id === id) : { nama: "", nisn: "", noUjian: "", kelas: state.classes[0], status: "LULUS", nilaiRata: "" };
+            
+            const classOptions = state.classes.map(c => `<option value="${c}" ${s.kelas === c ? 'selected' : ''}>${c}</option>`).join('');
+
+            const modalHtml = `
+                <div class="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div class="bg-white rounded-xl shadow-xl w-full max-w-lg p-6 animate-fade-in">
+                        <h3 class="font-bold text-lg mb-4">${id ? 'Edit Siswa' : 'Tambah Siswa Baru'}</h3>
+                        <form onsubmit="saveStudent(event)" class="space-y-4">
+                            <div><label class="block text-sm font-medium text-gray-700">Nama Lengkap</label><input name="nama" type="text" value="${s.nama}" required class="w-full border border-gray-300 rounded-lg p-2"></div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div><label class="block text-sm font-medium text-gray-700">NISN</label><input name="nisn" type="text" value="${s.nisn}" required class="w-full border border-gray-300 rounded-lg p-2"></div>
+                                <div><label class="block text-sm font-medium text-gray-700">No. Ujian</label><input name="noUjian" type="text" value="${s.noUjian}" required class="w-full border border-gray-300 rounded-lg p-2"></div>
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div><label class="block text-sm font-medium text-gray-700">Kelas</label><select name="kelas" class="w-full border border-gray-300 rounded-lg p-2">${classOptions}</select></div>
+                                <div><label class="block text-sm font-medium text-gray-700">Status</label><select name="status" class="w-full border border-gray-300 rounded-lg p-2">
+                                    <option value="LULUS" ${s.status === 'LULUS' ? 'selected' : ''}>LULUS</option>
+                                    <option value="TIDAK LULUS" ${s.status === 'TIDAK LULUS' ? 'selected' : ''}>TIDAK LULUS</option>
+                                    <option value="DITUNDA" ${s.status === 'DITUNDA' ? 'selected' : ''}>DITUNDA</option>
+                                </select></div>
+                            </div>
+                            <div><label class="block text-sm font-medium text-gray-700">Nilai Rata-rata</label><input name="nilaiRata" type="number" step="0.01" value="${s.nilaiRata}" class="w-full border border-gray-300 rounded-lg p-2"></div>
+                            <div class="flex justify-end gap-3 mt-6">
+                                <button type="button" onclick="document.getElementById('student-modal').innerHTML = ''" class="px-4 py-2 text-gray-600 hover:bg-gray-100 rounded-lg">Batal</button>
+                                <button type="submit" class="px-4 py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700">Simpan</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            `;
+            document.getElementById('student-modal').innerHTML = modalHtml;
+        };
+
+        window.saveStudent = (e) => {
+            e.preventDefault();
+            const f = e.target;
+            const newData = {
+                id: editingStudentId || Date.now(),
+                nama: f.nama.value,
+                nisn: f.nisn.value,
+                noUjian: f.noUjian.value,
+                kelas: f.kelas.value,
+                status: f.status.value,
+                nilaiRata: f.nilaiRata.value
+            };
+
+            if (editingStudentId) {
+                state.students = state.students.map(s => s.id === editingStudentId ? newData : s);
+            } else {
+                state.students.push(newData);
+            }
+            saveState();
+            document.getElementById('student-modal').innerHTML = ''; // Close modal
+        };
+
+        window.editStudent = (id) => openStudentModal(id);
+        window.deleteStudent = (id) => {
+            if(confirm('Hapus data siswa ini?')) {
+                state.students = state.students.filter(s => s.id !== id);
+                saveState();
+            }
+        };
+
+        window.downloadTemplate = () => {
+            const content = "No,NISN,No Ujian,Nama Lengkap,Kelas,Status,Nilai Rata-rata\n1,0051234567,26-001-001,Contoh Siswa,XII IPA 1,LULUS,85.5";
+            const link = document.createElement("a");
+            link.href = "data:text/csv;charset=utf-8," + encodeURI(content);
+            link.download = "template_siswa.csv";
+            link.click();
+        };
+
+        window.handleExcelImport = (input) => {
+            if (input.files[0]) {
+                alert("Simulasi: Memproses file Excel...");
+                setTimeout(() => {
+                    const newStudents = [
+                        { id: Date.now(), nisn: "0061112233", noUjian: `26-003-00${state.students.length + 1}`, nama: "Siswa Import 1", kelas: "XII IPA 2", status: "LULUS", nilaiRata: 82.0 },
+                        { id: Date.now() + 1, nisn: "0064445566", noUjian: `26-003-00${state.students.length + 2}`, nama: "Siswa Import 2", kelas: "XII IPA 2", status: "LULUS", nilaiRata: 80.5 },
+                    ];
+                    state.students = [...state.students, ...newStudents];
+                    saveState();
+                    alert("Data berhasil diimport!");
+                }, 1000);
+            }
+        };
+
+        function renderAdminSurat() {
+            const d = state.schoolData;
+            return `
+                <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100 max-w-4xl mx-auto">
+                    <h3 class="font-bold text-lg mb-6 pb-2 border-b">Pengaturan Surat Kelulusan (SKL)</h3>
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                        ${renderInputGroup('Nama Kepala Sekolah', d.kepalaSekolah, 'kepalaSekolah')}
+                        ${renderInputGroup('NIP Kepala Sekolah', d.nip, 'nip')}
+                        ${renderInputGroup('Nomor Surat', d.nomorSurat, 'nomorSurat')}
+                        ${renderInputGroup('Kota Penandatanganan', d.kabupaten, 'kabupaten')}
+                        ${renderInputGroup('Tanggal Surat', d.tglSurat, 'tglSurat', 'date')}
+                        
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Scan Tanda Tangan</label>
+                            <div class="flex items-center gap-4">
+                                <div class="h-24 w-32 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center overflow-hidden bg-gray-50">
+                                    ${d.ttd ? `<img src="${d.ttd}" class="h-full w-full object-contain">` : '<span class="text-xs text-gray-400">No TTD</span>'}
+                                </div>
+                                <input type="file" onchange="handleImageUpload('ttd', this.files[0])" class="text-sm text-gray-500">
+                            </div>
+                        </div>
+
+                        <div>
+                            <label class="block text-sm font-medium text-gray-700 mb-1">Scan Stempel Sekolah</label>
+                            <div class="flex items-center gap-4">
+                                <div class="h-24 w-24 border-2 border-dashed border-gray-300 rounded-lg flex items-center justify-center overflow-hidden bg-gray-50">
+                                    ${d.stempel ? `<img src="${d.stempel}" class="h-full w-full object-contain">` : '<span class="text-xs text-gray-400">No Stempel</span>'}
+                                </div>
+                                <input type="file" onchange="handleImageUpload('stempel', this.files[0])" class="text-sm text-gray-500">
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="mt-8 flex justify-end">
+                        <button onclick="state.schoolData.isSettingsSaved = true; saveState(); alert('Pengaturan SKL Disimpan! Fitur cetak aktif.')" class="flex items-center gap-2 bg-teal-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-teal-700 transition shadow-sm">
+                            <i data-lucide="save"></i> Simpan Pengaturan
+                        </button>
+                    </div>
+                </div>
+            `;
+        }
+
+        function renderInputGroup(label, value, field, type = 'text') {
+            return `
+                <div class="w-full">
+                    <label class="block text-sm font-medium text-gray-700 mb-1">${label}</label>
+                    <input type="${type}" value="${value}" oninput="state.schoolData['${field}'] = this.value; state.schoolData.isSettingsSaved = false;" class="w-full border border-gray-300 rounded-lg p-2 focus:ring-teal-500">
+                </div>
+            `;
+        }
+
+        function renderAdminPengaturan() {
+            return `
+                 <div class="max-w-3xl mx-auto space-y-6">
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                        <h3 class="font-bold text-lg mb-6 pb-2 border-b flex items-center gap-2">
+                             <i data-lucide="calendar"></i> Pengaturan Jadwal Pengumuman
+                        </h3>
+                        <div class="flex gap-4 items-end">
+                            <div class="w-full">
+                                <label class="block text-sm font-medium text-gray-700 mb-1">Waktu Pembukaan</label>
+                                <input type="datetime-local" value="${state.schoolData.jadwalPengumuman}" oninput="state.schoolData.jadwalPengumuman = this.value" class="w-full border border-gray-300 rounded-lg p-2">
+                            </div>
+                            <button onclick="saveState(); alert('Jadwal disimpan')" class="bg-teal-600 text-white px-6 py-2 h-[42px] rounded-lg font-medium hover:bg-teal-700">Simpan</button>
+                        </div>
+                    </div>
+                    <div class="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+                         <h3 class="font-bold text-lg mb-6 pb-2 border-b flex items-center gap-2">
+                             <i data-lucide="lock"></i> Ubah Password Admin
+                        </h3>
+                        <form onsubmit="event.preventDefault(); alert('Simulasi: Password berhasil diubah!'); event.target.reset();" class="space-y-4">
+                            <input type="password" placeholder="Password Lama" class="w-full border border-gray-300 rounded-lg p-2">
+                            <input type="password" placeholder="Password Baru" class="w-full border border-gray-300 rounded-lg p-2">
+                            <input type="password" placeholder="Konfirmasi Password" class="w-full border border-gray-300 rounded-lg p-2">
+                            <button type="submit" class="bg-teal-600 text-white px-6 py-2 rounded-lg font-medium hover:bg-teal-700">Ubah Password</button>
+                        </form>
+                    </div>
+                 </div>
+            `;
+        }
+
+        // --- INIT ---
+        render();
+
+    </script>
+</body>
+</html>
